@@ -74,13 +74,16 @@ class Slovar:
             pass
         terms = [tuple(t) for t in mine.get("terms", [])] + TERMS
         self.names, self.call, self.call_rx = {t[0] for t in terms}, mine.get("call"), call_rule()
-        self.names.add(self.call)
+        if self.call:
+            self.names.add(self.call)
+        self.names_low = {n.lower() for n in self.names}
         self.terms = [(pattern(a), to) for to, al, _ in terms for a in sorted(al, key=len, reverse=True)]
         self.alike = [(k, to) for to, _, k in terms if k]
         self._compile()
 
     def _compile(self):
         self.rules = [(pattern(r["from"]), r["to"]) for r in sorted(self.learned, key=lambda r: -len(r["from"]))]
+        self.own = {r["from"].lower(): r["to"] for r in self.learned}   # «клоуд» -> «Клод» -> как научил человек
 
     def _save(self):
         tmp = self.path + ".tmp"
@@ -100,13 +103,13 @@ class Slovar:
                 return to[0].upper() + to[1:] if start and to.islower() and m.group(0).strip()[:1].isupper() else to
             return f
         text_now = text
-        for rx, to in self.rules + self.terms:
+        for rx, to in self.rules + [(rx, self.own.get(to.lower(), to)) for rx, to in self.terms]:
             text_now = rx.sub(put(to), text_now)
         if self.call:
-            text_now = self.call_rx.sub(self.call + ", ", text_now)
+            text_now = self.call_rx.sub(self.own.get(self.call.lower(), self.call).replace("\\", r"\\") + ", ", text_now)
         # длинные названия узнаём на слух: Suginface, Signface…
         for key, to in self.alike:
-            text_now = self._alike(text_now, key, to)
+            text_now = self._alike(text_now, key, self.own.get(to.lower(), to))
         return text_now
 
     @staticmethod
@@ -147,7 +150,8 @@ class Slovar:
         return self.compare(new, [old], True) or ([(old, new)] if len(words(old)) <= 5 and not self.common(old) else [])
 
     def common(self, w):
-        return w.lower() in COMMON or self.usual.get(w.lower(), 0) >= 5
+        w = w.lower()                                        # имена и термины соседа не требуют, даже если звучат часто
+        return w not in self.names_low and (w in COMMON or self.usual.get(w, 0) >= 5)
 
     def compare(self, fixed, recent=None, sure=False):
         """Найти в правке заменённые слова. Вернуть [(как было, как надо)] или None, если это другая фраза.
