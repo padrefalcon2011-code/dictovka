@@ -22,6 +22,7 @@ DEFAULT_CFG = {
     "model": "large-v3-turbo",   # на слабом ноутбуке без видеокарты можно "small"
     "device": "auto",            # auto / cuda / cpu
     "beep": True,                # звук при старте и остановке записи
+    "space_after": True,         # пробел после текста, чтобы диктовки подряд не слипались
     "log_text": False,           # писать в лог сам надиктованный текст
     "auto_send": False,          # True – после вставки нажать Enter (сразу отправить)
     "prompt": "Привет. Это голосовое сообщение на русском языке, с точками и запятыми.",
@@ -208,7 +209,7 @@ class App:
             fixed = self.slovar.fix(text)
             if fixed != text and self.cfg.get("log_text"):
                 log("словарь:", fixed)
-            self.paste(fixed)
+            self.paste(fixed + (" " if self.cfg.get("space_after") and not self.cfg.get("auto_send") else ""))
             self.slovar.remember(fixed)
             self.ov.hide()
         except Exception:
@@ -276,7 +277,7 @@ class App:
                     self.paste(raw.replace(text, new), send=False)
                 text = new
             if not pairs:
-                self.ov.show("Исправил. Запоминать не стал: слово слишком частое", "#555555", 4)
+                self.ov.show("Исправил, но не запомнил: выдели слово вместе с соседним", "#555555", 4)
             else:
                 pairs = pairs[:5]
                 self.undo = time.time() + 5.5, self.slovar.learn(pairs)

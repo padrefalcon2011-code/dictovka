@@ -31,6 +31,11 @@ assert s.correct("Клод", "Claude") == [("Клод", "Claude")]
 before = s.learn([("Клод", "Claude")])
 assert s.fix("Твоё имя: Клод, клоуд, клауд.") == "Твоё имя: Claude, Claude, Claude."
 assert s.fix("Спроси у Клода.") == "Спроси у Клода."
+s.remember("Claude, Клюд, Claude.")                                    # повторы вокруг не мешают
+assert s.correct("Клюд", "Claude") == [("Клюд", "Claude")]
+assert s.compare("Claude, Claude, Claude.") == [("Клюд", "Claude")]
+s.remember("Клюд, Клюд, Кулод, посмотрим.")
+assert s.correct("Клюд, Клюд, Кулод", "Claude, Claude, Claude") == [("Клюд", "Claude"), ("Кулод", "Claude")]
 s.restore(before)
 assert s.fix("Привет, клоуд.") == "Привет, Клод."
 print("ок")

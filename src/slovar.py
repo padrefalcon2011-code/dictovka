@@ -12,10 +12,10 @@ TERMS = [("Hugging Face", ["хаггинг фейс", "хагинг фейс", "
          ("CPU",          ["цпу"],                                                    None),
          ("GPU",          ["гпу"],                                                    None),
          ("SQL-запрос",   ["скл запрос", "скуль запрос", "эскуэль запрос"], None),
-         ("Клод",         ["клод", "клоуд", "клауд", "клот"],                         None),
-         ("Клода",        ["клода", "клоуда", "клауда"],                     None),
-         ("Клоду",        ["клоду", "клоуду", "клауду"],                              None),
-         ("Клодом",       ["клодом", "клоудом", "клаудом"],                           None)]
+         ("Клод",         ["клод", "клоуд", "клауд", "клот", "клуд"],                         None),
+         ("Клода",        ["клода", "клоуда", "клауда", "клуда"],                     None),
+         ("Клоду",        ["клоду", "клоуду", "клауду", "клуду"],                              None),
+         ("Клодом",       ["клодом", "клоудом", "клаудом", "клудом"],                           None)]
 # обращение («Клод, напиши…») в начале фразы модель иногда слышит как «Вот, напиши…»; имя – в my_terms.json
 def call_rule():
     return re.compile(r"^(?:вот|клад|код|плот|клуб|флот), (?=(?:пожалуйста, )?(?:напиши|проверь|сделай|найди|скажи|открой|запусти|"
@@ -161,14 +161,19 @@ class Slovar:
         for t in recent or self.recent:
             a = list(re.finditer(WORD, t))
             sm = difflib.SequenceMatcher(None, [m.group(0).lower() for m in a], [m.group(0).lower() for m in b], autojunk=False)
-            hit = sum(k.size for k in sm.get_matching_blocks())
+            hit, ops = sum(k.size for k in sm.get_matching_blocks()), sm.get_opcodes()
+            if len(a) == len(b):                             # слов столько же: сверяем по местам, иначе путают повторы («Claude, Клуд, Claude»)
+                same = [x.group(0).lower() == y.group(0).lower() for x, y in zip(a, b)]
+                if sum(same) >= hit:
+                    cuts = [0] + [i for i in range(1, len(a)) if same[i] != same[i - 1]] + [len(a)]
+                    ops = [("equal" if same[i] else "replace", i, j, i, j) for i, j in zip(cuts, cuts[1:]) if i < j]
             if (hit and hit >= len(b) * .4 or sure) and (best is None or hit > best[0]):
-                best = hit, t, a, sm
+                best = hit, t, a, ops
         if not best:
             return None
-        _, t, a, sm = best
+        _, t, a, ops = best
         out = []
-        for op, i1, i2, j1, j2 in sm.get_opcodes():
+        for op, i1, i2, j1, j2 in ops:
             if op == "equal":                                # одинаковые слова, но другой регистр: клод -> Клод
                 for i, j in zip(range(i1, i2), range(j1, j2)):
                     x, y = a[i].group(0), b[j].group(0)
@@ -179,6 +184,10 @@ class Slovar:
                 continue
             # выделили часть диктовки: лишние слова по краям – не правка
             if (i1 == 0 and j1 == 0 or i2 == len(a) and j2 == len(b)) and i2 - i1 > (j2 - j1) + 2:
+                continue
+            new = {m.group(0) for m in b[j1:j2]}
+            if len(new) == 1 and i2 - i1 == j2 - j1 > 1:      # «Клуд, Клот» -> «Claude, Claude»: это разные ошибки в одном слове
+                out += [(w, *new) for w in dict.fromkeys(m.group(0) for m in a[i1:i2]) if not self.common(w)]
                 continue
             x, y = " ".join(m.group(0) for m in a[i1:i2]), fixed[b[j1].start():b[j2 - 1].end()]
             # оба слова обычные и звучат по-разному – человек сменил формулировку, а не исправил ошибку
