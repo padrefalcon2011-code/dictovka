@@ -44,6 +44,10 @@ def glass(w, bw, bh):
 
 
 class Painter:
+    attack, release, intro_s = ATTACK, RELEASE, INTRO
+    glass = staticmethod(glass)
+    light, adapts = 0.0, False             # 0 – тёмная капсула, 1 – светлая; подстраивается ли под фон
+
     def __init__(self):
         self.w = WAVE_W + 2 * PAD
         self.bh = H - 2 * PAD
@@ -126,7 +130,8 @@ class Painter:
 
     def note(self, text, color):
         """Сообщение: та же капсула, цветная точка и текст."""
-        if self.cache.get("note") == (text, color):
+        key = text, color, self.light
+        if self.cache.get("note") == key:
             return self.cache["frame"]
         from PIL import Image, ImageDraw, ImageFont
         try:
@@ -137,26 +142,26 @@ class Painter:
         bh = 44
         bw = tw + 64
         w = bw + 2 * PAD
-        rgb, a, _ = glass(w, bw, bh)
+        rgb, a, _ = self.glass(w, bw, bh)
         im = Image.new("L", (w, H), 0)
         ImageDraw.Draw(im).text((PAD + 42, H / 2), text, font=font, fill=255, anchor="lm")
         m = (np.asarray(im, "float32") / 255)[..., None]
-        rgb = rgb * (1 - m) + .96 * m
+        rgb = rgb * (1 - m) + (.96 - .88 * self.light) * m
         y, x = np.mgrid[0:H, 0:w].astype("float32")
         r = np.hypot(x + .5 - PAD - 25, y + .5 - H / 2)
         c = np.array([int(color[i:i + 2], 16) for i in (1, 3, 5)], "float32") / 255
-        c = c * .55 + .45 * c / max(c.max(), .01)              # чуть ярче на тёмном стекле
+        c = c * .55 + .45 * c / max(c.max(), .01) * (1 - .3 * self.light)              # чуть ярче на тёмном стекле
         dot = np.clip(5.5 - r, 0, 1)[..., None]
         rgb = rgb * (1 - dot) + c * dot + c * (np.exp(-np.maximum(r - 5, 0) / 4) * .35)[..., None] * (1 - dot) * a[..., None]
         out = np.clip(rgb, 0, 1), np.clip(np.maximum(a, rgb.max(-1)), 0, 1)
-        self.cache = {"note": (text, color), "frame": out}
+        self.cache = {"note": key, "frame": out}
         return out
 
 
     def learn(self, t, old, new, tail):
         """Обучение: старое слово -> по нему проходит луч -> новое слово, зелёная точка и подпись."""
         from PIL import Image, ImageDraw, ImageFont
-        key = (old, new, tail)
+        key = (old, new, tail, self.light)
         if self.cache.get("learn") != key:
             f = [ImageFont.truetype(n, z) for n, z in (("segoeui.ttf", 18), ("seguisb.ttf", 18), ("segoeui.ttf", 14))]
             a, b, c = f[0].getlength(old), f[1].getlength(new), f[2].getlength(tail)
@@ -170,7 +175,7 @@ class Painter:
                 return (np.asarray(im, "float32") / 255)[..., None]
             x0 = PAD + 44
             y, x = np.mgrid[0:H, 0:w].astype("float32")
-            self.cache = {"learn": key, "g": glass(w, bw, 48), "old": mask(x0, old, f[0], a), "new": mask(x0, new, f[1]),
+            self.cache = {"learn": key, "g": self.glass(w, bw, 48), "old": mask(x0, old, f[0], a), "new": mask(x0, new, f[1]),
                           "tail": mask(x0 + max(a, b) + 22, tail, f[2]), "x": x + .5, "y": y + .5 - H / 2,
                           "span": (x0 - 14, x0 + max(a, b) + 14), "dot": np.hypot(x + .5 - PAD - 25, y + .5 - H / 2)}
         C = self.cache
@@ -180,6 +185,8 @@ class Painter:
         beam = x1 + (x2 - x1) * k(.55, 1.0)                      # луч стирает старое и открывает новое
         left = np.clip((beam - C["x"]) / 6 + .5, 0, 1)[..., None] if t > .55 else np.zeros_like(C["old"])
         red, green, white = (np.array(c, "float32") for c in ((1, .45, .45), (.45, 1, .66), (.96, .96, .96)))
+        L = self.light                                           # на светлой капсуле те же цвета темнее
+        red, green, white = red * (1 - .22 * L), green * (1 - L) + L * np.array([.05, .6, .27], "float32"), white - .88 * L
         fresh = 1 - k(1.0, 1.7)
         out = rgb * 1
         for m, col in ((C["old"] * (1 - left) * .9, red), (C["new"] * left, green * fresh + white * (1 - fresh)),
@@ -187,12 +194,94 @@ class Painter:
             out = out * (1 - m) + col * m
         if .55 < t < 1.12:
             glow = (np.exp(-np.abs(C["x"] - beam) / 7) * .7 + np.exp(-((C["x"] - beam) / 1.6) ** 2)) * np.exp(-(C["y"] / 17) ** 4) * (1 - k(1.0, 1.12))
-            out = out + (glow * inside)[..., None] * np.array([.55, .95, 1], "float32")
-        c = np.array([.35, .95, .55], "float32") if t > 1.0 else np.array([.55, .6, 1], "float32")
+            g = np.clip(glow * inside, 0, 1)[..., None]
+            out = (out + g * np.array([.55, .95, 1], "float32")) * (1 - L) + L * (out * (1 - g) + g * np.array([.25, .55, 1], "float32"))
+        c = (np.array([.35, .95, .55], "float32") if t > 1.0 else np.array([.55, .6, 1], "float32")) * (1 - .22 * L)
         dot = np.clip(5.5 - C["dot"], 0, 1)[..., None]
         halo = (np.exp(-np.maximum(C["dot"] - 5, 0) / 4) * (.35 + .6 * (1 - k(1.0, 1.5)) * (t > 1.0)))[..., None]
         out = out * (1 - dot) + c * dot + c * halo * (1 - dot) * inside[..., None]
         return np.clip(out, 0, 1), np.clip(np.maximum(a, out.max(-1).clip(0, 1)), 0, 1)
+
+
+def ink(w, bw, bh, light=0.0):
+    """Подложка минимализма: ровный чёрный или белый, мягкая тень и еле заметный ободок."""
+    d = pill(w, H, bw, bh)
+    inside = np.clip(.5 - d, 0, 1)
+    y = np.arange(H, dtype="float32")[:, None] - H / 2
+    x = np.abs(np.arange(w, dtype="float32") + .5 - w / 2)
+    shadow = np.exp(-np.maximum(pill_shift(w, bw, bh, 3), 0) ** 2 / 130) * .14 * np.clip((H / 2 - np.abs(y)) / 14, 0, 1) * np.clip((w / 2 - x) / 12, 0, 1)
+    edge = np.exp(-np.abs(d) / 1.2) * .10 * light * (1 - inside)      # белой на белом нужна тонкая граница
+    a = np.clip(shadow + edge, 0, 1) * (1 - inside) + inside * (.96 + .03 * light)
+    rim = np.exp(-(d + .9) ** 2 / .55) * inside * (.13 * (1 - light) - .07 * light)
+    return (inside * (.035 + .945 * light) + rim)[..., None] * np.ones(3, "float32"), np.clip(a, 0, 1), inside
+
+
+def pill_shift(w, bw, bh, dy):
+    """Та же капсула, опущенная на dy точек: для тени."""
+    return np.roll(pill(w, H, bw, bh), dy, 0)
+
+
+class Minimal(Painter):
+    """Минимализм: маленькая маленькая капсула и столбики. На «распознаю» сжимается до пяти точек.
+    На тёмном фоне чёрная с белыми столбиками, на светлом белая с чёрными."""
+    attack, release, intro_s = 30, 10, .62
+    adapts = True
+    BARS, PITCH, THICK = 15, 7, 3.0
+    BW, BH, SMALL = 144, 40, 74            # ширина и высота капсулы, ширина на «распознаю»
+
+    def __init__(self):
+        self.w = self.BW + 76    # запас: капсула на старте чуть перелетает свою ширину
+        self.px = (np.arange(self.BARS) - self.BARS // 2) * float(self.PITCH)
+        self.x = self.px / self.px[-1]     # по этим местам бежит всплеск голоса
+        self.cols = np.arange(self.w, dtype="float32") + .5 - self.w / 2
+        self.rows = np.arange(H, dtype="float32")[:, None] + .5 - H / 2
+        self.cache = {}
+
+    def glass(self, w, bw, bh):
+        return ink(w, bw, bh, self.light)
+
+    def frame(self, bw, bh, high, bright, thick=THICK):
+        """Капсула bw×bh и столбики высотой high с яркостью bright."""
+        rgb, a, inside = self.glass(self.w, bw, bh)
+        ink_ = np.zeros((H, self.w), "float32")
+        r = thick / 2
+        for x, h, b in zip(self.px, high, bright):
+            if b > .01:                    # столбик – отрезок со скруглёнными концами
+                d = np.hypot(self.cols - x, np.maximum(np.abs(self.rows) - (h / 2 - r), 0)) - r
+                ink_ = np.maximum(ink_, np.clip(.5 - d, 0, 1) * b)
+        m = (ink_ * inside)[..., None]
+        return rgb * (1 - m) + m * (np.array([.98, .98, 1], "float32") * (1 - self.light) + .06 * self.light), a
+
+    def wave(self, t, levels, phases, think):
+        x = self.x
+        low, mid, high, hiss = levels
+        # середина слушает низ голоса, края – верх; медленная зыбь, чтобы соседи не стояли по линейке
+        e = np.abs(x)
+        lv = (low * (1 - e) + mid * .8 + high * (.25 + .6 * e) + hiss * .45 * e) / 1.55
+        sway = .70 + .30 * np.sin(np.arange(self.BARS) * 2.4 + phases[0]) * np.cos(np.arange(self.BARS) * 1.1 - phases[1] * .5)
+        tall = self.THICK + 27 * np.clip(lv * 1.12, 0, 1) ** 1.7 * sway * (1 - .62 * e ** 1.8)
+        k = think * think * (3 - 2 * think)
+        run = np.exp(-((self.px - 17 * math.sin(t * 4.6)) / 8.5) ** 2)     # свет перебегает по точкам
+        tall = tall * (1 - k) + (4 + 3.4 * run) * k
+        bw = self.BW + (self.SMALL - self.BW) * k
+        seen = np.clip((bw / 2 - 20 - np.abs(self.px)) / 3.5 + 1, 0, 1)      # что не помещается – гаснет
+        self.last = tall, seen * ((1 - k) * (.80 + .20 * np.clip(lv * 2, 0, 1)) + k * (.34 + .66 * run))
+        return self.frame(bw, self.BH, *self.last, self.THICK + k)
+
+    def intro(self, t, rgb, a):
+        """Старт: точка пружинисто раскрывается в капсулу, столбики проступают от середины к краям."""
+        s = 1 - math.exp(-9.5 * t) * (math.cos(13 * t) + .73 * math.sin(13 * t))     # пружина с лёгким перелётом
+        g = 1 - math.exp(-17 * t)
+        bh = 8 + (self.BH - 8) * g
+        bw = max(bh, 8 + (self.BW - 8) * s)
+        tall, bright = self.last
+        show = np.clip((t - .10 - .16 * np.abs(self.x)) / .16, 0, 1)
+        rgb, a = self.frame(bw, bh, self.THICK + (tall - self.THICK) * show, bright * show)
+        k = min(1, t / .07)
+        return rgb * k, a * k
+
+
+STYLES = {"minimal": ("Минимализм", Minimal), "laser": ("Лазер", Painter)}
 
 
 # ---------- окно Windows ----------
@@ -225,7 +314,10 @@ class Window:
         self.hwnd = u.CreateWindowExW(ex, "Static", "Диктовка", 0x80000000, 0, 0, 10, 10, None, None, None, None)
         if not self.hwnd:
             raise ctypes.WinError(ctypes.get_last_error())
-        self.dc = g.CreateCompatibleDC(None)
+        u.GetDC.restype = P; u.GetDC.argtypes = [P]
+        u.ReleaseDC.argtypes = [P, P]
+        g.BitBlt.argtypes = [P] + [ctypes.c_int] * 4 + [P] + [ctypes.c_int] * 2 + [wt.DWORD]
+        self.dc, self.dc2 = g.CreateCompatibleDC(None), g.CreateCompatibleDC(None)
         self.bmp = self.size = None
         self.visible = False
 
@@ -257,6 +349,25 @@ class Window:
             self.u.SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)  # поверх всех окон
             self.visible = True
 
+    def bright(self, spots):
+        """Светлота экрана 0..1 в местах (сдвиг от центра капсулы, ширина): медиана, чтобы буквы не мешали."""
+        cx, cy = self.u.GetSystemMetrics(0) // 2, self.u.GetSystemMetrics(1) - 74 - H // 2
+        scr, got = self.u.GetDC(None), []
+        try:
+            for dx, w in spots:
+                h, bits = 36, ctypes.c_void_p()
+                bi = BMI(ctypes.sizeof(BMI), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+                bmp = self.g.CreateDIBSection(self.dc2, ctypes.byref(bi), 0, ctypes.byref(bits), None, 0)
+                old = self.g.SelectObject(self.dc2, bmp)
+                self.g.BitBlt(self.dc2, 0, 0, w, h, scr, cx + dx - w // 2, cy - h // 2, 0xCC0020)
+                self.g.GdiFlush()
+                px = np.ctypeslib.as_array(ctypes.cast(bits, ctypes.POINTER(ctypes.c_ubyte)), (h, w, 4))
+                got.append((px[::2, ::2, :3] @ np.array([.114, .587, .299], "float32")).ravel() / 255)
+                self.g.SelectObject(self.dc2, old); self.g.DeleteObject(bmp)
+        finally:
+            self.u.ReleaseDC(None, scr)
+        return float(np.median(np.concatenate(got)))
+
     def hide(self):
         if self.visible:
             self.u.ShowWindow(self.hwnd, 0)
@@ -271,7 +382,8 @@ class Window:
 class Overlay:
     """show(текст, цвет, секунды) – сообщение; listen() – волна от голоса; think() – распознаю; hide()."""
 
-    def __init__(self, log=print):
+    def __init__(self, log=print, style="minimal"):
+        self.style = style if style in STYLES else "minimal"      # можно менять на ходу
         self.q = queue.Queue()
         self.level = np.zeros(len(WAVES))      # громкость частот голоса, пишет микрофон
         self.top = np.full(len(WAVES), 1e-3)   # недавний максимум – подстройка под микрофон и голос
@@ -297,7 +409,8 @@ class Overlay:
 
     def run(self):
         """Цикл рисования, занимает главный поток."""
-        win, art = Window(), Painter()
+        win, arts = Window(), {k: v[1]() for k, v in STYLES.items()}
+        art = arts[self.style]
         t0 = time.perf_counter()
         cur, alpha, think, until = None, 0.0, 0.0, None
         since = 0.0
@@ -308,6 +421,8 @@ class Overlay:
         delay = np.abs(art.x) * SPREAD
         hist = [(-1.0, lvl)]               # (время, громкость) – чтобы всплеск бежал к краям
         frame = None
+        sides = (-270, 60), (270, 60)      # полоски по бокам капсулы: за ними следим, пока она на экране
+        light, side, look = 0.0, 0.0, 0.0  # какой быть капсуле; фон по бокам при решении; когда смотреть снова
         last = time.perf_counter()
         while True:
             try:
@@ -316,6 +431,14 @@ class Overlay:
                 if item is None:
                     cur = None
                 else:
+                    if art is not arts[self.style]:
+                        art = arts[self.style]
+                        delay = np.abs(art.x) * SPREAD
+                        hist = [(-1.0, np.zeros(n))]
+                    if art.adapts and not win.visible:          # капсулы ещё нет – смотрим прямо под неё
+                        light, side = float(win.bright([(0, 150)]) > .55), win.bright(sides)
+                        look = time.perf_counter() + .8
+                        art.light = light
                     if item[0] == "wave" and (cur is None or cur[0] != "wave"):
                         lvl, think, hist = np.zeros(n), float(item[1]), [(-1.0, np.zeros(n))]
                         born = time.perf_counter() if item[1] == 0 else None
@@ -337,6 +460,12 @@ class Overlay:
                 win.hide(); frame = None
                 continue
             try:
+                if art.adapts and cur and cur[0] == "wave" and now > look:      # окно под капсулой могли сменить
+                    look, b = now + .8, win.bright(sides)
+                    if abs(b - side) > .35:
+                        light, side = float(b > .55), b
+                if art.light != light and art.adapts:
+                    art.light = round(min(light, art.light + dt * 5) if light > art.light else max(light, art.light - dt * 5), 3)
                 if cur and cur[0] == "note":
                     frame = art.note(cur[1], cur[2]), None
                 elif cur and cur[0] == "learn":
@@ -344,14 +473,14 @@ class Overlay:
                 elif cur:
                     think += (cur[1] - think) * min(1, dt * 9)
                     goal = self.level if cur[1] == 0 else np.zeros(n)
-                    lvl = lvl + (goal - lvl) * np.minimum(1, dt * np.where(goal > lvl, ATTACK, RELEASE))
+                    lvl = lvl + (goal - lvl) * np.minimum(1, dt * np.where(goal > lvl, art.attack, art.release))
                     phase = (phase + dt * speed * (.55 + 1.1 * lvl)) % (2 * math.pi)   # громче – быстрее
                     t = now - t0
                     hist = [h for h in hist if h[0] > t - SPREAD * 1.5] + [(t, lvl)]
                     ts, ls = np.array([h[0] for h in hist]), np.array([h[1] for h in hist])
                     lv = [np.interp(t - delay, ts, ls[:, i]).astype("float32") for i in range(n)]
                     frame = art.wave(t, lv, phase, think), None
-                    if born is not None and now - born < INTRO:
+                    if born is not None and now - born < art.intro_s:
                         frame = art.intro(now - born, *frame[0]), None
                         alpha = 1.0            # вспышка сама себе появление
                     else:

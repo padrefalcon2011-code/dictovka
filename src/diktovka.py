@@ -21,6 +21,7 @@ DEFAULT_CFG = {
     "language": "ru",            # дальше до device – только для whisper
     "model": "large-v3-turbo",   # на слабом ноутбуке без видеокарты можно "small"
     "device": "auto",            # auto / cuda / cpu
+    "style": "minimal",          # вид волны: minimal / laser
     "beep": True,                # звук при старте и остановке записи
     "space_after": True,         # пробел после текста, чтобы диктовки подряд не слипались
     "log_text": False,           # писать в лог сам надиктованный текст
@@ -51,6 +52,41 @@ def load_cfg():
     return cfg
 
 
+def save_cfg(key, value):
+    """Поменять одну настройку в config.json, остальные не трогать."""
+    try:
+        with open(CFG_PATH, encoding="utf-8-sig") as f:
+            cfg = json.load(f)
+        cfg[key] = value
+        with open(CFG_PATH + ".new", "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        os.replace(CFG_PATH + ".new", CFG_PATH)
+    except Exception as e:
+        log("config.json не записан:", e)
+
+
+MODEL = "gigaam-multilingual-v2"
+MODEL_URL = "https://github.com/padrefalcon2011-code/dictovka/releases/download/model-gigaam-v2/Diktovka-model.zip"
+
+
+def model_dir():
+    """Папка модели рядом с программой. Проводник любит распаковать архив в лишнюю папку – смотрим и там."""
+    import glob
+    for d in [os.path.join(BASE, "models", MODEL), *glob.glob(os.path.join(glob.escape(BASE), "*", "models", MODEL))]:
+        if os.path.exists(os.path.join(d, "encoder.int8.onnx")):
+            return d
+
+
+def no_model():
+    """Программу скачали без модели: объяснить и предложить открыть загрузку."""
+    log("нет папки models с моделью")
+    if ctypes.windll.user32.MessageBoxW(
+            None, "Рядом с программой нет модели распознавания. Она лежит в отдельном архиве Diktovka-model.zip, "
+            "качать его нужно один раз.\n\nРаспакуй его в папку, где лежит Diktovka.exe, и запусти «Диктовку» снова."
+            f"\n\n{BASE}\n\nСкачать модель сейчас (около 750 МБ)?", "Диктовка", 0x4 | 0x40 | 0x40000) == 6:
+        os.startfile(MODEL_URL)
+
+
 def add_cuda_dlls():
     # Библиотеки CUDA ставятся pip-пакетами nvidia-* – подсказываем Windows, где их искать
     try:
@@ -75,7 +111,7 @@ def load_engine(cfg):
     if cfg.get("engine", "gigaam") != "whisper":
         try:
             from gigaam_engine import GigaAM
-            return GigaAM(os.path.join(BASE, "models", "gigaam-multilingual-v2")), "процессор", "GigaAM"
+            return GigaAM(model_dir() or os.path.join(BASE, "models", MODEL)), "процессор", "GigaAM"
         except Exception:
             log("GigaAM не завелась, беру Whisper:", traceback.format_exc())
     m, where = load_model(cfg)
@@ -439,9 +475,21 @@ def tray(app):
             for r in rules:
                 yield pystray.MenuItem(f"{r['from']} → {r['to']}   (забыть)", forget(r))
 
+        def look(key):                   # вид волны меняется сразу, без перезапуска
+            def click(icon, item):
+                app.ov.style = key
+                save_cfg("style", key)
+                if not (app.recording or app.busy):
+                    app.ov.show(f"Вид: {STYLES[key][0].lower()}", "#2E7D32", 2)
+            return click
+
+        from wave_overlay import STYLES
         icon = pystray.Icon("diktovka", img, f"Диктовка ({app.key})", menu=pystray.Menu(
             pystray.MenuItem(f"Запись: {app.key}", lambda i, it: app.toggle(), default=True),
             pystray.MenuItem("Выученные слова", pystray.Menu(learned)),
+            pystray.MenuItem("Вид волны", pystray.Menu(*(
+                pystray.MenuItem(name, look(key), checked=lambda it, key=key: app.ov.style == key, radio=True)
+                for key, (name, _) in STYLES.items()))),
             pystray.MenuItem("Запускать вместе с Windows", lambda i, it: autostart(not autostart()),
                              checked=lambda it: autostart(), visible=EXE),
             pystray.MenuItem("Настройки (config.json)", open_cfg),
@@ -496,12 +544,16 @@ def main():
             print(out)
         return
 
+    if EXE and cfg["engine"] != "whisper" and not model_dir():
+        no_model()
+        return
+
     if not single_instance():
         ctypes.windll.user32.MessageBoxW(None, "Диктовка уже запущена – значок микрофона возле часов.", "Диктовка", 0x40)
         return
 
     from wave_overlay import Overlay
-    ov = Overlay(log)
+    ov = Overlay(log, cfg["style"])
     app = App(cfg, ov)
     threading.Thread(target=hotkey_loop, args=(app,), daemon=True).start()
     threading.Thread(target=app.load, daemon=True).start()

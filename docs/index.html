@@ -57,6 +57,9 @@ canvas{width:460px;height:232px;max-width:100%;display:block}
 kbd,.keybtn{font:600 15px/1 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--key);border:1px solid var(--line);border-bottom-width:3px;border-radius:8px;padding:9px 13px;white-space:nowrap}
 p kbd{font-size:14px;padding:3px 8px;border-bottom-width:2px;border-radius:6px}
 .keybtn{cursor:pointer;font-size:17px;padding:12px 20px}
+.looks{margin-left:auto;display:inline-flex;gap:4px;background:var(--ground);border-radius:10px;padding:4px}
+.looks button{font:500 15px/1 "Segoe UI",system-ui,sans-serif;color:var(--soft);background:none;border:0;border-radius:7px;padding:9px 12px;cursor:pointer}
+.looks button[aria-pressed=true]{background:var(--sheet);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.16)}
 .keybtn:hover{border-color:var(--accent)}
 .keybtn:active{border-bottom-width:1px;transform:translateY(2px)}
 
@@ -118,13 +121,13 @@ footer{margin-top:112px;border-top:1px solid var(--line);padding:30px 0 48px;col
   <p class="lead">Голосовой ввод на русском для Windows. Нажал F8, сказал, нажал ещё раз, и текст стоит там, где был курсор. Интернет и видеокарта не нужны.</p>
   <div class="cta">
     <a class="btn" href="https://github.com/padrefalcon2011-code/dictovka/releases/latest/download/Diktovka-win64.zip">Скачать для Windows</a>
-    <small>Бесплатно, исходники открыты (MIT)</small>
+    <small>Бесплатно, исходники открыты (MIT). <a href="#install">Модель качается отдельно, один раз</a></small>
   </div>
 
   <div class="stage" aria-label="Демонстрация">
     <div class="field" aria-live="polite"><span id="text"><span class="hint">Нажми F8, и покажу, как это выглядит</span></span><span class="caret" aria-hidden="true"></span></div>
-    <div class="screen"><canvas id="cv" width="920" height="464" role="img" aria-label="Капсула с цветной волной, которая качается от голоса"></canvas></div>
-    <div class="bar"><button class="keybtn" id="go" type="button">F8</button><span id="state">Нажми кнопку или саму клавишу. Микрофон не включится, это только показ.</span></div>
+    <div class="screen"><canvas id="cv" width="920" height="464" role="img" aria-label="Капсула со столбиками, которые качаются от голоса"></canvas></div>
+    <div class="bar"><button class="keybtn" id="go" type="button">F8</button><span id="state">Нажми кнопку или саму клавишу. Микрофон не включится, это только показ.</span><span class="looks" role="group" aria-label="Вид волны"><button type="button" data-look="minimal" aria-pressed="true">Минимализм</button><button type="button" data-look="laser" aria-pressed="false">Лазер</button></span></div>
   </div>
 </div>
 
@@ -145,6 +148,12 @@ footer{margin-top:112px;border-top:1px solid var(--line);padding:30px 0 48px;col
       <output id="done" for="fix"></output>
     </form>
   </div>
+</section>
+
+<section>
+  <h2>Не лезет в глаза</h2>
+  <p class="note">Маленькая капсула внизу экрана смотрит, что под ней: на светлом фоне она белая, на тёмном чёрная. Хочешь ярче, выбери в меню значка «Лазер» со вспышкой и цветной волной.</p>
+  <img src="assets/minimal.webp" width="840" height="120" loading="lazy" alt="Белая капсула на светлом фоне и чёрная на тёмном" style="display:block;width:100%;height:auto;margin-top:24px;border-radius:16px">
 </section>
 
 <section>
@@ -172,7 +181,8 @@ footer{margin-top:112px;border-top:1px solid var(--line);padding:30px 0 48px;col
 <section id="install">
   <h2>Установка</h2>
   <ol class="steps">
-    <li><div><h3>Скачай и распакуй</h3><p><a href="https://github.com/padrefalcon2011-code/dictovka/releases/latest/download/Diktovka-win64.zip">Архив с программой и моделью</a> можно распаковать в любую папку. Нужны Windows 10 или 11 (64 бита) и 1&nbsp;ГБ на диске.</p></div></li>
+    <li><div><h3>Скачай и распакуй</h3><p><a href="https://github.com/padrefalcon2011-code/dictovka/releases/latest/download/Diktovka-win64.zip">Архив с программой</a> (42&nbsp;МБ) можно распаковать в любую папку. Нужны Windows 10 или 11 (64 бита) и 1&nbsp;ГБ на диске.</p></div></li>
+    <li><div><h3>Добавь модель</h3><p>Скачай <a href="https://github.com/padrefalcon2011-code/dictovka/releases/download/model-gigaam-v2/Diktovka-model.zip">архив с моделью</a> (756&nbsp;МБ) и распакуй в папку, где лежит Diktovka.exe. Это нужно один раз: для обновления хватит архива с программой.</p></div></li>
     <li><div><h3>Запусти Diktovka.exe</h3><p>Через несколько секунд внизу экрана появится «Диктовка готова», а возле часов значок. Автозапуск включается в его меню.</p></div></li>
     <li><div><h3>Нажми F8 и говори</h3><p>Поставь курсор туда, где нужен текст. Второе нажатие F8 вставит сказанное.</p></div></li>
   </ol>
@@ -198,7 +208,8 @@ const WAVES = [[[64,224,255],1.45,5.2,0,1],[[92,122,255],2.05,-4.4,1.3,.92],[[19
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), part = (t, a, b) => clamp((t - a) / (b - a)), ease = v => 1 - (1 - v) ** 3;
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-let phase = WAVES.map(w => w[3]), lv = [0,0,0,0], hist = [], mode = 'idle', born = 0, stopAt = 0, last = 0, raf = 0;
+const dark = matchMedia('(prefers-color-scheme: dark)');
+let look = 'minimal', phase = WAVES.map(w => w[3]), lv = [0,0,0,0], hist = [], mode = 'idle', born = 0, stopAt = 0, last = 0, raf = 0;
 
 function capsule(open, alpha) {
   const w = PW * (.55 + .45 * open), h = Math.max(2, PH * open);
@@ -229,6 +240,26 @@ function waves(t, think, alpha, open) {
   });
   g.restore();
 }
+function tiny(t, think, alive) {   // «Минимализм»: капсула цвета фона и 15 столбиков
+  const s = alive ? 1 - Math.exp(-9.5 * t) * (Math.cos(13 * t) + .73 * Math.sin(13 * t)) : 1, u = alive ? 1 - Math.exp(-17 * t) : 1;
+  const k = think * think * (3 - 2 * think), h = 8 + 32 * u, full = 144 - 70 * k, w = Math.max(h, 8 + (full - 8) * s), d = dark.matches;
+  g.save(); g.globalAlpha = alive ? clamp(t / .07) : 1;
+  g.shadowColor = `rgba(0,0,0,${d ? .4 : .2})`; g.shadowBlur = 20; g.shadowOffsetY = 3; g.fillStyle = d ? '#090909' : '#fcfcfc';
+  g.beginPath(); g.roundRect(CX - w / 2, CY - h / 2, w, h, h / 2); g.fill();
+  g.shadowColor = 'transparent'; g.strokeStyle = d ? 'rgba(255,255,255,.15)' : 'rgba(0,0,0,.1)'; g.lineWidth = 1; g.stroke(); g.clip();
+  g.fillStyle = d ? '#fafaff' : '#0f0f0f';
+  for (let i = 0; i < 15; i++) {
+    const px = (i - 7) * 7, e = Math.abs(px) / 49; let l = lv;
+    for (let j = hist.length - 1; j >= 0; j--) if (hist[j][0] <= t - e * .2) { l = hist[j][1]; break; }
+    const v = clamp((l[0] * (1 - e) + l[1] * .8 + l[2] * (.25 + .6 * e) + l[3] * .45 * e) / 1.55 * 1.12);
+    const sway = .7 + .3 * Math.sin(i * 2.4 + phase[0]) * Math.cos(i * 1.1 - phase[1] * .5), run = Math.exp(-(((px - 17 * Math.sin(t * 4.6)) / 8.5) ** 2));
+    const show = alive ? clamp((t - .1 - .16 * e) / .16) : 1, th = 3 + k;
+    const tall = th + (27 * Math.min(1, v * 1.25) ** 1.15 * sway * (1 - .62 * e ** 1.8) * (1 - k) + 3.4 * run * k) * show;
+    g.globalAlpha = show * clamp((full / 2 - 20 - Math.abs(px)) / 3.5 + 1) * ((1 - k) * (.8 + .2 * clamp(v * 2)) + k * (.34 + .66 * run));
+    g.beginPath(); g.roundRect(CX + px - th / 2, CY - tall / 2, th, tall, th / 2); g.fill();
+  }
+  g.restore();
+}
 function flash(t) {
   g.save(); g.globalCompositeOperation = 'source-over';
   const fade = 1 - part(t, .16, .42);
@@ -257,11 +288,12 @@ function frame(now) {
   const T = now / 1000, dt = Math.min(.05, T - last); last = T;
   const t = T - born, listening = mode === 'listen', think = mode === 'think' ? ease(part(T - stopAt, 0, .3)) : 0;
   const goal = listening ? voice(t) : [0,0,0,0];
-  lv = lv.map((v, i) => v + (goal[i] - v) * Math.min(1, dt * (goal[i] > v ? 55 : 15)));
+  lv = lv.map((v, i) => v + (goal[i] - v) * Math.min(1, dt * (goal[i] > v ? (look === 'laser' ? 55 : 30) : (look === 'laser' ? 15 : 10))));
   phase = phase.map((p, i) => (p + dt * WAVES[i][2] * (.55 + 1.1 * lv[i])) % (2 * Math.PI));
   hist.push([t, lv]); while (hist.length > 40) hist.shift();
   g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); g.clearRect(0, 0, W, H);
   if (mode === 'idle') { raf = 0; return still(); }
+  if (look === 'minimal') { tiny(t, think, true); raf = requestAnimationFrame(frame); return; }
   const open = ease(part(t, .13, .36));
   if (open > 0) { capsule(open, 1); waves(t, think, 1, open); }
   if (t < .8) flash(t);
@@ -269,7 +301,9 @@ function frame(now) {
 }
 function still() {           // спокойная волна, пока ничего не нажато
   g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); g.clearRect(0, 0, W, H);
-  hist = []; const keep = lv; lv = [.42,.3,.5,.22]; capsule(1, 1); waves(0, 0, 1, 1); lv = keep;
+  hist = []; const keep = lv; lv = look === 'laser' ? [.42,.3,.5,.22] : [.95,.8,.75,.6];
+  if (look === 'laser') { capsule(1, 1); waves(0, 0, 1, 1); } else tiny(0, 0, false);
+  lv = keep;
 }
 const PHRASES = ['Привет! Проверь, пожалуйста, последний отчёт и скажи, что там поменялось.',
   'Открой pull request на GitHub и посмотри, прошли ли тесты.',
@@ -289,6 +323,10 @@ function finish() {
   clearTimeout(timer); mode = 'think'; stopAt = performance.now() / 1000;
   timer = setTimeout(() => { mode = 'idle'; text.textContent = PHRASES[turn++ % PHRASES.length]; state.textContent = 'Готово. Можно ещё раз.'; if (!raf) still(); }, calm ? 0 : 650);
 }
+document.querySelectorAll('[data-look]').forEach(b => b.addEventListener('click', () => {
+  look = b.dataset.look; document.querySelectorAll('[data-look]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (!raf) still();
+}));
+dark.addEventListener('change', () => { if (!raf) still(); });
 document.getElementById('go').addEventListener('click', press);
 addEventListener('keydown', e => { if (e.key === 'F8' && !e.repeat && !e.shiftKey) { e.preventDefault(); press(); } });
 document.getElementById('teach').addEventListener('submit', e => {
