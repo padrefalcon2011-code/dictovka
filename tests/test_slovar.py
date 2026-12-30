@@ -1,0 +1,27 @@
+# python tests/test_slovar.py – словарь: замены, обучение, защита частых слов
+import os, sys, tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from slovar import Slovar
+
+s = Slovar(os.path.join(tempfile.gettempdir(), "diktovka-test-slovar.json"))
+s.learned = []
+s._compile()
+for said, want in [("Поправь пул реквест через ви пи эн.", "Поправь pull request через VPN."),
+                   ("Скачай модель Suginface.", "Скачай модель Hugging Face."),
+                   ("Поменяй в конфиг точка json параметр.", "Поменяй в config.json параметр."),
+                   ("Нашли карту клада.", "Нашли карту клада."),
+                   ("Простой интерфейс и surface.", "Простой интерфейс и surface.")]:
+    assert s.fix(said) == want, s.fix(said)
+
+s._save = s._compile                                  # тест ничего не пишет на диск
+s.remember("Обнови таблицу репманс нал.")
+before = s.learn(s.correct("репманс нал", "RepMonthNull"))
+assert s.fix("Проверь Репманс Нал!") == "Проверь RepMonthNull!"
+s.restore(before)
+assert s.fix("Проверь репманс нал") == "Проверь репманс нал"
+
+s.remember("Вот, напиши письмо.")
+assert s.correct("Вот", "Олег") == [("Вот, напиши", "Олег, напиши")]    # частое слово – только с соседом
+s.remember("Сделай короткий отчёт.")
+assert s.compare("Напиши короткий отчёт.") == []                        # смена формулировки – не ошибка
+print("ок")
